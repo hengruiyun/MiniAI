@@ -29,6 +29,7 @@ import re
 import urllib.parse
 from bs4 import BeautifulSoup
 
+from echo.identity import load_identity
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
     QTabWidget, QLabel, QPushButton, QCheckBox, QComboBox, QLineEdit,
@@ -1006,8 +1007,10 @@ class EnhancedAnswerThread(QThread):
 
 
 class OllamaSettingsQt(QMainWindow):
-    def __init__(self):
+    def __init__(self, identity=None):
         super().__init__()
+
+        self.identity = identity
         
         # 检测系统语言
         self.detect_language()
@@ -3746,7 +3749,9 @@ def main():
         app.setApplicationVersion(__version__)
         app.setOrganizationName("267278466@qq.com")
         
-        window = OllamaSettingsQt()
+        identity = load_identity()
+        app.setProperty("echo_identity", identity)
+        window = OllamaSettingsQt(identity=identity)
         window.show()
         
         sys.exit(app.exec_())
