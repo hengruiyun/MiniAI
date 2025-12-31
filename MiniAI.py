@@ -1026,6 +1026,15 @@ class OllamaSettingsQt(QMainWindow):
         self.auto_start = False
         self.current_user_message = ""  # 保存当前用户消息用于审查
         self.pending_reply = ""  # 暂存待审查的回复
+        self.echo_runtime_flags = {
+            "chat_sent": False,
+            "assistant_reply": False,
+            "web_search_used": False,
+            "model_downloaded": False,
+        }
+        self.echo_checkboxes = {}
+        self.echo_phase_labels = {}
+        self.echo_sections = []
         
         # 创建隐藏的WebView用于网络搜索（如果可用）
         if WEBENGINE_AVAILABLE and QWebEngineView:
@@ -1056,6 +1065,11 @@ class OllamaSettingsQt(QMainWindow):
             self.update_status(self.get_text("service_not_running", "status"))
         
         self.load_downloadable_models()  # 加载可下载模型数据
+
+        self.echo_update_timer = QTimer(self)
+        self.echo_update_timer.timeout.connect(self.update_echo_checklist)
+        self.echo_update_timer.start(3000)
+        self.update_echo_checklist()
         
         # 聊天消息列表（用于WebView）
         self.chat_messages = []
@@ -1549,6 +1563,7 @@ class OllamaSettingsQt(QMainWindow):
                     'tab_models': '模型管理',
                     'tab_autostart': '服务管理',
                     'tab_environment': '环境设置',
+                    'tab_echo': 'Echo清单',
                     'select_model': '选择模型:',
                     'send': '发送',
                     'clear_chat': '清空对话',
@@ -1565,12 +1580,32 @@ class OllamaSettingsQt(QMainWindow):
                     'env_variables': '环境变量设置',
                     'host_label': 'OLLAMA_HOST:',
                     'port_label': 'OLLAMA_PORT:',
-                    'input_placeholder': '输入您的消息... (Ctrl+Enter发送)'
+                    'input_placeholder': '输入您的消息... (Ctrl+Enter发送)',
+                    'echo_title': 'Echo检查清单',
+                    'echo_description': '查看每个阶段的准备情况与运行进度。',
+                    'echo_phase_foundation': '阶段一：基础准备',
+                    'echo_phase_service': '阶段二：服务就绪',
+                    'echo_phase_models': '阶段三：模型管理',
+                    'echo_phase_chat': '阶段四：对话与增强',
+                    'echo_item_ollama_installed': '检测到Ollama可执行文件',
+                    'echo_item_models_path': '模型目录可用',
+                    'echo_item_env_configured': '主机/端口配置已设置',
+                    'echo_item_service_running': 'Ollama服务可响应',
+                    'echo_item_autostart_enabled': '已启用开机启动',
+                    'echo_item_local_models': '本地模型至少1个',
+                    'echo_item_model_downloaded': '本次会话已下载模型',
+                    'echo_item_chat_sent': '本次会话已发送对话',
+                    'echo_item_assistant_reply': '已收到助手回复',
+                    'echo_item_web_search_used': '已触发联网增强搜索',
+                    'echo_status_complete': '已完成',
+                    'echo_status_incomplete': '进行中',
+                    'echo_phase_status': '状态: {} ({}/{})'
                 },
                 'chat': {
                     'system': 'AI 系统',
                     'user': '我',
                     'assistant': 'AI 助手',
+                    'assistant_enhanced': 'AI 助手(联网增强)',
                     'welcome_message': '欢迎使用MiniAI！请选择一个模型开始对话。'
                 }
             },
@@ -1580,6 +1615,7 @@ class OllamaSettingsQt(QMainWindow):
                     'tab_models': 'Model Management',
                     'tab_autostart': 'Service Management',
                     'tab_environment': 'Environment Settings',
+                    'tab_echo': 'Echo Checklist',
                     'select_model': 'Select Model:',
                     'send': 'Send',
                     'clear_chat': 'Clear Chat',
@@ -1596,12 +1632,32 @@ class OllamaSettingsQt(QMainWindow):
                     'env_variables': 'Environment Variables',
                     'host_label': 'OLLAMA_HOST:',
                     'port_label': 'OLLAMA_PORT:',
-                    'input_placeholder': 'Enter your message... (Ctrl+Enter to send)'
+                    'input_placeholder': 'Enter your message... (Ctrl+Enter to send)',
+                    'echo_title': 'Echo Checklist',
+                    'echo_description': 'Track readiness and runtime milestones for each phase.',
+                    'echo_phase_foundation': 'Phase 1: Foundation',
+                    'echo_phase_service': 'Phase 2: Service Ready',
+                    'echo_phase_models': 'Phase 3: Models',
+                    'echo_phase_chat': 'Phase 4: Chat & Enhancement',
+                    'echo_item_ollama_installed': 'Ollama executable detected',
+                    'echo_item_models_path': 'Models directory is available',
+                    'echo_item_env_configured': 'Host/port configuration is set',
+                    'echo_item_service_running': 'Ollama service is responding',
+                    'echo_item_autostart_enabled': 'Auto-start is enabled',
+                    'echo_item_local_models': 'At least one local model is available',
+                    'echo_item_model_downloaded': 'A model was downloaded this session',
+                    'echo_item_chat_sent': 'A chat message was sent this session',
+                    'echo_item_assistant_reply': 'An assistant reply was received',
+                    'echo_item_web_search_used': 'Web-enhanced search ran at least once',
+                    'echo_status_complete': 'Complete',
+                    'echo_status_incomplete': 'In Progress',
+                    'echo_phase_status': 'Status: {} ({}/{})'
                 },
                 'chat': {
                     'system': 'System',
                     'user': 'User',
                     'assistant': 'Assistant',
+                    'assistant_enhanced': 'Assistant (Web Enhanced)',
                     'welcome_message': 'Welcome to MiniAI! Please select a model to start chatting.'
                 }
             }
@@ -1976,6 +2032,7 @@ class OllamaSettingsQt(QMainWindow):
         self.setup_model_tab()
         self.setup_autostart_tab()
         self.setup_env_tab()
+        self.setup_echo_tab()
         
         # 底部按钮栏
         bottom_layout = QHBoxLayout()
@@ -2658,6 +2715,133 @@ class OllamaSettingsQt(QMainWindow):
         scroll_layout.addStretch()
         
         self.update_env_info()
+
+    def setup_echo_tab(self):
+        """设置Echo检查清单标签页"""
+        echo_widget = QWidget()
+        self.tab_widget.addTab(echo_widget, self.get_text("tab_echo", "ui"))
+
+        layout = QVBoxLayout(echo_widget)
+        layout.setSpacing(8)
+        layout.setContentsMargins(8, 8, 8, 8)
+
+        title_label = QLabel(self.get_text("echo_title", "ui"))
+        title_label.setStyleSheet("QLabel { font-size: 16px; font-weight: bold; color: #0078d4; }")
+        layout.addWidget(title_label)
+
+        description_label = QLabel(self.get_text("echo_description", "ui"))
+        description_label.setWordWrap(True)
+        description_label.setStyleSheet("QLabel { color: #495057; }")
+        layout.addWidget(description_label)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        layout.addWidget(scroll)
+
+        container = QWidget()
+        scroll.setWidget(container)
+        container_layout = QVBoxLayout(container)
+        container_layout.setSpacing(10)
+
+        self.echo_sections = self.get_echo_checklist_sections()
+        self.echo_checkboxes = {}
+        self.echo_phase_labels = {}
+
+        for section in self.echo_sections:
+            group = QGroupBox(section["title"])
+            group_layout = QVBoxLayout(group)
+            group_layout.setSpacing(6)
+
+            status_template = self.get_text("echo_phase_status", "ui")
+            status_label = QLabel(
+                status_template.format(
+                    self.get_text("echo_status_incomplete", "ui"),
+                    0,
+                    len(section["items"])
+                )
+            )
+            status_label.setStyleSheet("QLabel { color: #666666; font-weight: normal; }")
+            group_layout.addWidget(status_label)
+            self.echo_phase_labels[section["key"]] = status_label
+
+            for item in section["items"]:
+                checkbox = QCheckBox(item["label"])
+                checkbox.setEnabled(False)
+                self.echo_checkboxes[item["key"]] = checkbox
+                group_layout.addWidget(checkbox)
+
+            container_layout.addWidget(group)
+
+        container_layout.addStretch()
+
+    def get_echo_checklist_sections(self):
+        """定义Echo检查清单的阶段与条目"""
+        return [
+            {
+                "key": "foundation",
+                "title": self.get_text("echo_phase_foundation", "ui"),
+                "items": [
+                    {
+                        "key": "ollama_installed",
+                        "label": self.get_text("echo_item_ollama_installed", "ui"),
+                    },
+                    {
+                        "key": "models_path_ready",
+                        "label": self.get_text("echo_item_models_path", "ui"),
+                    },
+                    {
+                        "key": "env_configured",
+                        "label": self.get_text("echo_item_env_configured", "ui"),
+                    },
+                ],
+            },
+            {
+                "key": "service",
+                "title": self.get_text("echo_phase_service", "ui"),
+                "items": [
+                    {
+                        "key": "service_running",
+                        "label": self.get_text("echo_item_service_running", "ui"),
+                    },
+                    {
+                        "key": "autostart_enabled",
+                        "label": self.get_text("echo_item_autostart_enabled", "ui"),
+                    },
+                ],
+            },
+            {
+                "key": "models",
+                "title": self.get_text("echo_phase_models", "ui"),
+                "items": [
+                    {
+                        "key": "local_models",
+                        "label": self.get_text("echo_item_local_models", "ui"),
+                    },
+                    {
+                        "key": "model_downloaded",
+                        "label": self.get_text("echo_item_model_downloaded", "ui"),
+                    },
+                ],
+            },
+            {
+                "key": "chat",
+                "title": self.get_text("echo_phase_chat", "ui"),
+                "items": [
+                    {
+                        "key": "chat_sent",
+                        "label": self.get_text("echo_item_chat_sent", "ui"),
+                    },
+                    {
+                        "key": "assistant_reply",
+                        "label": self.get_text("echo_item_assistant_reply", "ui"),
+                    },
+                    {
+                        "key": "web_search_used",
+                        "label": self.get_text("echo_item_web_search_used", "ui"),
+                    },
+                ],
+            },
+        ]
     
     def load_settings(self):
         """加载设置"""
@@ -2708,6 +2892,63 @@ class OllamaSettingsQt(QMainWindow):
             self.update_status(f"已加载 {len(models)} 个本地模型")
         else:
             self.update_status("未找到本地模型，请先下载模型")
+        self.update_echo_checklist()
+
+    def is_autostart_enabled(self):
+        """检查开机启动是否启用"""
+        try:
+            key_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+            app_name = "OllamaService"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ) as key:
+                value, _ = winreg.QueryValueEx(key, app_name)
+                return bool(value)
+        except Exception:
+            return False
+
+    def get_echo_checklist_status(self):
+        """计算Echo检查清单状态"""
+        statuses = {
+            "ollama_installed": bool(self.ollama_path and self.ollama_path.exists()),
+            "models_path_ready": self.models_path.exists(),
+            "env_configured": bool(self.ollama_host and self.ollama_port),
+            "service_running": self.check_ollama_service_availability(),
+            "autostart_enabled": self.is_autostart_enabled(),
+            "local_models": False,
+            "model_downloaded": self.echo_runtime_flags.get("model_downloaded", False),
+            "chat_sent": self.echo_runtime_flags.get("chat_sent", False),
+            "assistant_reply": self.echo_runtime_flags.get("assistant_reply", False),
+            "web_search_used": self.echo_runtime_flags.get("web_search_used", False),
+        }
+
+        if hasattr(self, "local_models_list"):
+            statuses["local_models"] = self.local_models_list.count() > 0
+
+        return statuses
+
+    def update_echo_checklist(self):
+        """刷新Echo检查清单状态"""
+        if not self.echo_checkboxes:
+            return
+
+        statuses = self.get_echo_checklist_status()
+
+        for key, checkbox in self.echo_checkboxes.items():
+            checkbox.setChecked(bool(statuses.get(key, False)))
+
+        for section in self.echo_sections:
+            item_keys = [item["key"] for item in section["items"]]
+            completed = sum(1 for key in item_keys if statuses.get(key, False))
+            total = len(item_keys)
+            phase_complete = completed == total and total > 0
+            status_text = (
+                self.get_text("echo_status_complete", "ui")
+                if phase_complete
+                else self.get_text("echo_status_incomplete", "ui")
+            )
+            status_template = self.get_text("echo_phase_status", "ui")
+            self.echo_phase_labels[section["key"]].setText(
+                status_template.format(status_text, completed, total)
+            )
     
     def check_and_prompt_for_models(self):
         """检查本地模型列表，如果为空则提示用户下载"""
@@ -2950,6 +3191,8 @@ class OllamaSettingsQt(QMainWindow):
         self.update_status(message)
         if success:
             self.refresh_models()
+            self.echo_runtime_flags["model_downloaded"] = True
+            self.update_echo_checklist()
         
         # 3秒后清除进度条
         QTimer.singleShot(3000, lambda: (
@@ -3003,6 +3246,8 @@ class OllamaSettingsQt(QMainWindow):
         
         # 添加用户消息
         self.add_chat_message(self.get_text("user", "chat"), message)
+        self.echo_runtime_flags["chat_sent"] = True
+        self.update_echo_checklist()
         
         # 启动聊天线程，传递聊天历史
         self.chat_thread = ChatThread(
@@ -3046,6 +3291,8 @@ class OllamaSettingsQt(QMainWindow):
         
         if needs_search or confidence_score <= 70:
             # 可信度<=70%，先检查搜索引擎连通性
+            self.echo_runtime_flags["web_search_used"] = True
+            self.update_echo_checklist()
             self.update_status("检查网络连接...")
             
             if self.check_search_engine_connectivity():
@@ -3154,9 +3401,34 @@ class OllamaSettingsQt(QMainWindow):
     def add_chat_message(self, sender, message):
         """添加聊天消息 - 支持WebView和QTextEdit两种模式"""
         timestamp = datetime.now().strftime("%H:%M:%S")
+
+        user_labels = {
+            self.get_text("user", "chat"),
+            "用户",
+            "我",
+            "user",
+        }
+        assistant_labels = {
+            self.get_text("assistant", "chat"),
+            self.get_text("assistant_enhanced", "chat"),
+            "AI 助手",
+            "AI 助手(联网增强)",
+            "assistant",
+        }
+        if sender in user_labels:
+            self.echo_runtime_flags["chat_sent"] = True
+        if sender in assistant_labels:
+            self.echo_runtime_flags["assistant_reply"] = True
+        if sender in user_labels or sender in assistant_labels:
+            self.update_echo_checklist()
         
         # 如果是助手回复，先过滤多余内容
-        if sender in ["AI 助手", "AI 助手(联网增强)", self.get_text("assistant", "chat")]:
+        if sender in [
+            "AI 助手",
+            "AI 助手(联网增强)",
+            self.get_text("assistant", "chat"),
+            self.get_text("assistant_enhanced", "chat"),
+        ]:
             message = self.filter_llm_response(message)
         
         # 检查是否使用WebView
@@ -3421,6 +3693,7 @@ class OllamaSettingsQt(QMainWindow):
         except Exception:
             self.autostart_status.setText("状态: 无法检查")
             self.autostart_status.setStyleSheet("color: orange;")
+        self.update_echo_checklist()
     
     def start_ollama_service(self):
         """启动Ollama服务"""

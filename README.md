@@ -124,6 +124,32 @@ The application manages these Ollama environment variables:
 - **OLLAMA_MODELS**: Model storage path (default: ~/.ollama/models)
 - **OLLAMA_KEEP_ALIVE**: Model keep-alive time (default: 5m)
 
+## Echo Checklist
+
+The **Echo** tab surfaces a master checklist that updates automatically as setup and runtime steps complete. Each phase is considered **Complete** only when every checkbox in that phase is checked.
+
+### Phase 1: Foundation
+- **Ollama executable detected**: `ollama.exe` (or equivalent) was found on disk.
+- **Models directory is available**: `~/.ollama/models` exists.
+- **Host/port configuration is set**: `OLLAMA_HOST` and `OLLAMA_PORT` are non-empty.
+
+### Phase 2: Service Ready
+- **Ollama service is responding**: `/api/tags` returns a successful response.
+- **Auto-start is enabled**: `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\OllamaService` exists.
+
+### Phase 3: Models
+- **At least one local model is available**: model list from `/api/tags` has entries.
+- **A model was downloaded this session**: the download flow finished successfully during the current run.
+
+### Phase 4: Chat & Enhancement
+- **A chat message was sent this session**: a user message was submitted.
+- **An assistant reply was received**: a response (normal or enhanced) was displayed.
+- **Web-enhanced search ran at least once**: the review stage triggered online search.
+
+### Status Computation
+- The checklist refreshes on a timer and also updates immediately when related actions complete (downloads, chats, service checks).
+- Phase status is derived from the count of checked items in that section.
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
